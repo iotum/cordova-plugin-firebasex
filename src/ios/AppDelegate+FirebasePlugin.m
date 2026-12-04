@@ -143,6 +143,7 @@ static __weak id <UNUserNotificationCenterDelegate> _prevUserNotificationCenterD
         }];
 
         self.applicationInBackground = @(YES);
+        [self registerFirebasePluginLifecycleObservers];
         
         // Register badge receiver early so it handles silent pushes even during cold start,
         // before the Cordova plugin (and FirebasePlugin.firebasePlugin) are initialized.
@@ -156,10 +157,39 @@ static __weak id <UNUserNotificationCenterDelegate> _prevUserNotificationCenterD
 }
 
 - (BOOL)isFCMEnabled {
-    return FirebasePlugin.firebasePlugin.isFCMEnabled;
+    if (FirebasePlugin.firebasePlugin != nil) {
+        return FirebasePlugin.firebasePlugin.isFCMEnabled;
+    }
+    // With UIScene (cordova-ios 8+), plugins are created after didFinishLaunching, so read the
+    // same GoogleService-Info.plist flag the plugin uses instead of treating FCM as disabled.
+    static BOOL fcmEnabled = YES;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"GoogleService-Info" ofType:@"plist"];
+        id value = path ? [[NSDictionary dictionaryWithContentsOfFile:path] objectForKey:@"FIREBASEX_IOS_FCM_ENABLED"] : nil;
+        if ([value isKindOfClass:[NSNumber class]]) {
+            fcmEnabled = [value boolValue];
+        } else if (value != nil) {
+            fcmEnabled = [value isEqual:@"true"];
+        }
+    });
+    return fcmEnabled;
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)application {
+// UIScene-based apps (cordova-ios 8+) never call applicationDidBecomeActive:/applicationDidEnterBackground:
+// on the app delegate, but UIApplication lifecycle notifications are still posted in both lifecycles.
+- (void)registerFirebasePluginLifecycleObservers {
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    __weak __typeof__(self) weakSelf = self;
+    [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+        [weakSelf firebasePluginDidBecomeActive];
+    }];
+    [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+        [weakSelf firebasePluginDidEnterBackground];
+    }];
+}
+
+- (void)firebasePluginDidBecomeActive {
     self.applicationInBackground = @(NO);
     @try {
         [FirebasePlugin.firebasePlugin _logMessage:@"Enter foreground"];
@@ -170,7 +200,7 @@ static __weak id <UNUserNotificationCenterDelegate> _prevUserNotificationCenterD
     }
 }
 
-- (void)applicationDidEnterBackground:(UIApplication *)application {
+- (void)firebasePluginDidEnterBackground {
     self.applicationInBackground = @(YES);
     @try {
         [FirebasePlugin.firebasePlugin _logMessage:@"Enter background"];
