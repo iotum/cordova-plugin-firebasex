@@ -19,8 +19,7 @@ var versionRegex = /\d+\.\d+\.\d+[^'"]*/,
     googleSignInPodRegEx = /pod 'GoogleSignIn', '(\d+\.\d+\.\d+[^'"]*)'/,
     googleTagManagerPodRegEx = /pod 'GoogleTagManager', '(\d+\.\d+\.\d+[^'"]*)'/,
     prebuiltFirestorePodRegEx = /pod 'FirebaseFirestore', :tag => '(\d+\.\d+\.\d+[^'"]*)', :git => 'https:\/\/github.com\/invertase\/firestore-ios-sdk-frameworks.git'/,
-    prebuiltFirestorePodTemplate = "pod 'FirebaseFirestore', :tag => '{version}', :git => 'https://github.com/invertase/firestore-ios-sdk-frameworks.git'",
-    iosDeploymentTargetPodRegEx = /platform :ios, '(\d+\.\d+\.?\d*)'/;
+    prebuiltFirestorePodTemplate = "pod 'FirebaseFirestore', :tag => '{version}', :git => 'https://github.com/invertase/firestore-ios-sdk-frameworks.git'";
 
 // Internal functions
 function ensureUrlSchemeInPlist(urlScheme, appPlist){
@@ -285,17 +284,24 @@ module.exports = {
         }
 
         var podFile = fs.readFileSync(podFilePath).toString(),
-            DEBUG_INFORMATION_FORMAT = pluginVariables['IOS_STRIP_DEBUG'] && pluginVariables['IOS_STRIP_DEBUG'] === 'true' ? 'dwarf' : 'dwarf-with-dsym',
-            iosDeploymentTargetMatch = podFile.match(iosDeploymentTargetPodRegEx),
-            IPHONEOS_DEPLOYMENT_TARGET = iosDeploymentTargetMatch ? iosDeploymentTargetMatch[1] : null;
+            DEBUG_INFORMATION_FORMAT = pluginVariables['IOS_STRIP_DEBUG'] && pluginVariables['IOS_STRIP_DEBUG'] === 'true' ? 'dwarf' : 'dwarf-with-dsym';
 
         if(!podFile.match('post_install')){
             podFile += `
 post_install do |installer|
+    platform = installer.podfile.root_target_definitions.first.platform
+    minimum_ios = platform.deployment_target if platform && platform.name == :ios
+    deployment_setting = 'IPHONEOS_DEPLOYMENT_TARGET'
+
     installer.pods_project.targets.each do |target|
         target.build_configurations.each do |config|
             config.build_settings['DEBUG_INFORMATION_FORMAT'] = '${DEBUG_INFORMATION_FORMAT}'
-            ${IPHONEOS_DEPLOYMENT_TARGET ? "config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '"+IPHONEOS_DEPLOYMENT_TARGET + "'" : ""}
+            if minimum_ios
+                current_ios = config.resolve_build_setting(deployment_setting)
+                if current_ios.nil? || Pod::Version.new(current_ios) < minimum_ios
+                    config.build_settings[deployment_setting] = minimum_ios.to_s
+                end
+            end
             if target.respond_to?(:product_type) and target.product_type == "com.apple.product-type.bundle"
                 config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
             end
