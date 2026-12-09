@@ -643,6 +643,12 @@ By default, this preference is set to `false`.
 
 Note: if you enable this setting, any crashes that occur within libraries included via Cocopods will not be recorded in Crashlytics or other crash reporting services.
 
+The FirebaseX CocoaPods post-install hook also raises pod deployment targets below the
+Podfile's evaluated iOS platform minimum (normally set by Cordova's `deployment-target`
+preference). Pods with higher minimums keep them. Regenerate the iOS platform to
+refresh an existing generated hook; FirebaseX does not replace a Podfile's existing
+`post_install` block.
+
 ### Cordova CLI builds
 
 - Older versions of the Firebase Inapp Messaging SDK and Google Tag Manager SDK components caused [build issues]((https://github.com/apache/cordova-ios/issues/659)) when building via the Cordova CLI.
